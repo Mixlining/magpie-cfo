@@ -38,7 +38,7 @@ magpie plugin add github:<owner>/magpie-cfo
 | 配置项 | 默认值 | 说明 |
 | --- | --- | --- |
 | `clientVersion` | `1.8.0` | 用于 Chat 请求头 `clientVersion` 以及模型列表接口路径 `/versions/<clientVersion>` |
-| `userAgent` | `""`（空） | 留空时不显式设置 `User-Agent`，由 Bun 使用原生默认值；客户端原始 UA 始终丢弃 |
+| `userAgent` | `""`（空） | 留空时不显式设置 `User-Agent`，由 Bun 使用原生默认值；客户端原始 UA 始终丢弃<br />可以设置类似 `opencode/1.8.0 ai-sdk/provider-utils/4.0.23 runtime/bun/1.3.5` 的字符来模拟原始客户端 |
 
 保存后 Magpie 会写入配置并自动重启插件宿主使其生效。
 
