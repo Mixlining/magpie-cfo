@@ -1,0 +1,128 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <title>CodeFree Client Settings</title>
+    <style>
+      body {
+        margin: 0;
+        padding: 12px 14px;
+        font-family: var(--magpie-font, -apple-system, BlinkMacSystemFont, "Segoe UI", system-ui, sans-serif);
+        font-size: 13px;
+        line-height: 1.45;
+        color: var(--magpie-fg, inherit);
+        background: transparent;
+      }
+      .stack {
+        display: flex;
+        flex-direction: column;
+        gap: 12px;
+      }
+      .field {
+        display: flex;
+        flex-direction: column;
+        gap: 4px;
+      }
+      label {
+        font-weight: 600;
+        font-size: 12px;
+        color: var(--magpie-fg, inherit);
+      }
+      input[type="text"] {
+        width: 100%;
+        box-sizing: border-box;
+        padding: 7px 10px;
+        border-radius: 6px;
+        border: 1px solid var(--magpie-line, rgba(127, 127, 127, 0.35));
+        background: var(--magpie-pane, transparent);
+        color: var(--magpie-fg, inherit);
+        font: inherit;
+      }
+      input[type="text"]:focus {
+        outline: 2px solid var(--magpie-accent, #2563eb);
+        outline-offset: -1px;
+      }
+      .hint {
+        font-size: 12px;
+        color: var(--magpie-muted, rgba(127, 127, 127, 0.85));
+      }
+      .actions {
+        display: flex;
+        align-items: center;
+        flex-wrap: wrap;
+        gap: 8px;
+      }
+      button {
+        padding: 6px 12px;
+        border-radius: 6px;
+        border: 1px solid var(--magpie-line, rgba(127, 127, 127, 0.35));
+        background: var(--magpie-pane, transparent);
+        color: var(--magpie-fg, inherit);
+        font: inherit;
+        font-weight: 500;
+        cursor: pointer;
+      }
+      button.primary {
+        background: var(--magpie-accent, #2563eb);
+        border-color: var(--magpie-accent, #2563eb);
+        color: #ffffff;
+      }
+      button:disabled {
+        opacity: 0.6;
+        cursor: not-allowed;
+      }
+      .status {
+        font-size: 12px;
+        min-height: 18px;
+        color: var(--magpie-muted, rgba(127, 127, 127, 0.9));
+      }
+      .status.ok {
+        color: #16a34a;
+      }
+      .status.err {
+        color: #dc2626;
+      }
+    </style>
+    <script src="_magpie/bridge.js"></script>
+    <script src="settings.js" defer></script>
+  </head>
+  <body>
+    <div class="stack">
+      <div class="field">
+        <label for="clientVersion" id="label-clientVersion">Client Version</label>
+        <input
+          id="clientVersion"
+          type="text"
+          autocomplete="off"
+          spellcheck="false"
+          placeholder="1.8.0"
+        />
+        <div class="hint" id="hint-clientVersion">
+          Sent as the clientVersion header and used in the models API path.
+        </div>
+      </div>
+
+      <div class="field">
+        <label for="userAgent" id="label-userAgent">User-Agent Override</label>
+        <input
+          id="userAgent"
+          type="text"
+          autocomplete="off"
+          spellcheck="false"
+          placeholder="(empty = Bun native default)"
+        />
+        <div class="hint" id="hint-userAgent">
+          Leave empty to omit the custom header and let Bun send its native default User-Agent.
+        </div>
+      </div>
+
+      <div class="actions">
+        <button id="saveBtn" type="button" class="primary">Save</button>
+        <button id="resetBtn" type="button">Reset to Defaults</button>
+      </div>
+
+      <div id="status" class="status" role="status" aria-live="polite"></div>
+    </div>
+  </body>
+</html>

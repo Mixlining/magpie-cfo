@@ -1,0 +1,62 @@
+{
+  "name": "magpie-cfo",
+  "version": "0.1.0",
+  "description": "Magpie & OpenCode provider plugin simulating codefree-o (SRDCloud CodeFree) OAuth2.0 + PKCE login and strict-header OpenAI Chat forwarding.",
+  "type": "module",
+  "license": "MIT",
+  "packageManager": "pnpm@12.29.0",
+  "main": "./opencode.mjs",
+  "exports": {
+    ".": "./opencode2.mjs"
+  },
+  "files": [
+    "opencode.mjs",
+    "opencode2.mjs",
+    "src/",
+    "ui/",
+    "README.md",
+    "LICENSE"
+  ],
+  "keywords": [
+    "magpie-plugin",
+    "opencode-plugin",
+    "codefree",
+    "srdcloud",
+    "oauth"
+  ],
+  "engines": {
+    "node": ">=24.0.0"
+  },
+  "scripts": {
+    "lint": "biome check .",
+    "lint:fix": "biome check --write .",
+    "typecheck": "tsc --noEmit",
+    "test": "node --test tests/pkce.test.ts tests/signer.test.ts tests/oauth.test.ts tests/body.test.ts tests/headers-and-fetch.test.ts tests/models.test.ts tests/plugin-contract.test.ts",
+    "check:plugin": "node scripts/check-plugin.ts",
+    "check": "pnpm run lint && pnpm run typecheck && pnpm test && pnpm run check:plugin",
+    "smoke:live": "node scripts/live-smoke.ts"
+  },
+  "magpie": {
+    "name": "CodeFree",
+    "options": {
+      "clientVersion": "1.8.0",
+      "userAgent": ""
+    },
+    "panels": [
+      {
+        "slot": "provider",
+        "file": "ui/settings.html",
+        "title": "CodeFree Client Settings",
+        "titles": {
+          "zh": "CodeFree 客户端设置",
+          "zh-TW": "CodeFree 客戶端設定"
+        }
+      }
+    ]
+  },
+  "devDependencies": {
+    "@biomejs/biome": "^2.6.10",
+    "@types/node": "^26.6.12",
+    "typescript": "^7.0.2"
+  }
+}
