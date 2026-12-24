@@ -32,7 +32,7 @@ export function resolvePluginOptions(raw?: unknown): ResolvedPluginOptions {
   let userAgent = DEFAULT_USER_AGENT;
   if (typeof obj.userAgent === "string") {
     const trimmed = obj.userAgent.trim();
-    if (trimmed && !hasControlChars(trimmed)) {
+    if (!hasControlChars(trimmed)) {
       userAgent = trimmed;
     }
   }

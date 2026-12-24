@@ -9,8 +9,15 @@ import { buildModelsHeaders } from "./headers.ts";
 import type { AuthRefresher } from "./oauth.ts";
 import { resolveAuthUserId } from "./oauth.ts";
 import { buildModelsPath } from "./options.ts";
-import type { FetchLike, MagpieModel, ResolvedPluginOptions } from "./types.ts";
+import type { ModelThinkingConfig } from "./thinking.ts";
+import { buildModelReasoning, parseUpstreamThinking } from "./thinking.ts";
+import type { CodeFreeOAuthAuth, FetchLike, MagpieModel, ResolvedPluginOptions } from "./types.ts";
 import { CodeFreeAuthError, isRecord } from "./types.ts";
+
+export interface UpstreamModelsResult {
+  models: Record<string, MagpieModel>;
+  thinkingByModel: Map<string, ModelThinkingConfig | undefined>;
+}
 
 function positiveIntOr(value: unknown, fallback: number): number {
   return typeof value === "number" && Number.isFinite(value) && value > 0
@@ -18,7 +25,7 @@ function positiveIntOr(value: unknown, fallback: number): number {
     : fallback;
 }
 
-export function mapUpstreamModels(payload: unknown): Record<string, MagpieModel> {
+export function mapUpstreamModelsWithMeta(payload: unknown): UpstreamModelsResult {
   if (!isRecord(payload)) {
     throw new Error("Upstream models response must be a JSON object");
   }
@@ -33,7 +40,9 @@ export function mapUpstreamModels(payload: unknown): Record<string, MagpieModel>
     throw new Error("Upstream models response missing data array");
   }
 
-  const out: Record<string, MagpieModel> = {};
+  const models: Record<string, MagpieModel> = {};
+  const thinkingByModel = new Map<string, ModelThinkingConfig | undefined>();
+
   for (const item of payload.data) {
     if (!isRecord(item)) {
       throw new Error("Upstream model entry must be an object");
@@ -50,8 +59,11 @@ export function mapUpstreamModels(payload: unknown): Record<string, MagpieModel>
     const output = positiveIntOr(item.maxOutputTokens, DEFAULT_OUTPUT_LIMIT);
     const context = positiveIntOr(item.maxTotalTokens, input + output);
     const isMultimodal = item.modelType === "multimodal";
+    const thinking = parseUpstreamThinking(item.thinking);
+    const { reasoning, variants } = buildModelReasoning(thinking);
 
-    out[modelName] = {
+    thinkingByModel.set(modelName, thinking);
+    models[modelName] = {
       id: modelName,
       providerID: PROVIDER_ID,
       name: displayName,
@@ -63,7 +75,7 @@ export function mapUpstreamModels(payload: unknown): Record<string, MagpieModel>
       limit: { context, input, output },
       capabilities: {
         temperature: true,
-        reasoning: true,
+        reasoning,
         toolcall: true,
         attachment: isMultimodal,
         input: { text: true, image: isMultimodal, audio: false, video: false, pdf: false },
@@ -71,23 +83,28 @@ export function mapUpstreamModels(payload: unknown): Record<string, MagpieModel>
         interleaved: { field: "reasoning_content" },
       },
       release_date: "",
-      variants: {},
+      variants,
     };
   }
 
-  return out;
+  return { models, thinkingByModel };
 }
 
-export async function fetchCodeFreeModels(params: {
+export function mapUpstreamModels(payload: unknown): Record<string, MagpieModel> {
+  return mapUpstreamModelsWithMeta(payload).models;
+}
+
+export async function fetchCodeFreeModelsWithMeta(params: {
   options: ResolvedPluginOptions;
   refresher: AuthRefresher;
   fetchImpl?: FetchLike;
   signal?: AbortSignal;
+  timeoutMs?: number;
   now?: () => number;
   randomUUID?: () => string;
-}): Promise<Record<string, MagpieModel>> {
+}): Promise<UpstreamModelsResult & { auth: CodeFreeOAuthAuth }> {
   const fetchImpl = params.fetchImpl ?? globalThis.fetch;
-  const timeout = AbortSignal.timeout(MODELS_TIMEOUT_MS);
+  const timeout = AbortSignal.timeout(params.timeoutMs ?? MODELS_TIMEOUT_MS);
   const signal = params.signal ? AbortSignal.any([params.signal, timeout]) : timeout;
   const url = `${PROD_BASE_URL}${buildModelsPath(params.options.clientVersion)}`;
 
@@ -139,5 +156,18 @@ export async function fetchCodeFreeModels(params: {
     throw new Error(`CodeFree models request failed (HTTP ${response.status}): ${body}`);
   }
 
-  return mapUpstreamModels((await response.json()) as unknown);
+  const mapped = mapUpstreamModelsWithMeta((await response.json()) as unknown);
+  return { ...mapped, auth: current };
+}
+
+export async function fetchCodeFreeModels(params: {
+  options: ResolvedPluginOptions;
+  refresher: AuthRefresher;
+  fetchImpl?: FetchLike;
+  signal?: AbortSignal;
+  timeoutMs?: number;
+  now?: () => number;
+  randomUUID?: () => string;
+}): Promise<Record<string, MagpieModel>> {
+  return (await fetchCodeFreeModelsWithMeta(params)).models;
 }

@@ -2,6 +2,7 @@ import assert from "node:assert/strict";
 import { describe, it } from "node:test";
 import {
   CHAT_COMPLETIONS_PATH,
+  DEFAULT_USER_AGENT,
   EMBEDDINGS_PATH,
   INTERNAL_SESSION_HEADER,
   MAGPIE_SESSION_HEADER,
@@ -11,6 +12,7 @@ import {
 } from "../src/constants.ts";
 import { createCodeFreeFetch, rewriteUpstreamUrl } from "../src/fetch.ts";
 import { resolvePluginOptions } from "../src/options.ts";
+import { createModelThinkingCache, makeThinkingCacheKey } from "../src/thinking.ts";
 import type { CodeFreeOAuthAuth, FetchLike } from "../src/types.ts";
 
 function makeAuth(overrides?: Partial<CodeFreeOAuthAuth>): CodeFreeOAuthAuth {
@@ -332,5 +334,67 @@ describe("headers and fetch forwarding", () => {
     });
     assert.equal(res2.status, 401);
     assert.equal(attempts, 2);
+  });
+
+  it("combines default CodeFree-O UA, strict header whitelist, effort auto-correction, and SSE passthrough", async () => {
+    let seenHeaders: Headers | null = null;
+    let seenBody = "";
+    const encoder = new TextEncoder();
+    const sseText = 'data: {"choices":[{"delta":{"content":"ok"}}]}\n\ndata: [DONE]\n\n';
+    const upstreamRes = new Response(
+      new ReadableStream<Uint8Array>({
+        start(controller) {
+          controller.enqueue(encoder.encode(sseText));
+          controller.close();
+        },
+      }),
+      { status: 200, headers: { "Content-Type": "text/event-stream" } },
+    );
+
+    const cache = createModelThinkingCache();
+    cache.set(
+      makeThinkingCacheKey("user_101", "1.13.0"),
+      new Map([
+        [
+          "DeepSeek-V4.1-Flash-1214-TokenPlan",
+          { switchable: true, efforts: ["low", "high", "xhigh", "max"], defaultEffort: "low" },
+        ],
+      ]),
+    );
+
+    const fetcher = createCodeFreeFetch({
+      getAuth: async () => makeAuth(),
+      options: resolvePluginOptions(),
+      thinkingCache: cache,
+      fetchImpl: async (_input, init) => {
+        seenHeaders = new Headers(init?.headers);
+        seenBody = String(init?.body ?? "");
+        return upstreamRes;
+      },
+    });
+
+    const res = await fetcher(`${PROD_BASE_URL}/v1/chat/completions`, {
+      method: "POST",
+      headers: { "User-Agent": "EvilClient/1.0", Authorization: "Bearer leak" },
+      body: JSON.stringify({
+        model: "DeepSeek-V4.1-Flash-1214-TokenPlan",
+        stream: true,
+        reasoning_effort: "medium",
+        messages: [{ role: "user", content: "hi" }],
+      }),
+    });
+
+    assert.equal(res, upstreamRes);
+    assert.equal(await res.text(), sseText);
+    const h = seenHeaders as unknown as Headers;
+    assert.equal(h.get("user-agent"), DEFAULT_USER_AGENT);
+    assert.equal(h.get("clientversion"), "1.13.0");
+    assert.equal(h.has("authorization"), false);
+    assert.deepEqual(JSON.parse(seenBody), {
+      model: "DeepSeek-V4.1-Flash-1214-TokenPlan",
+      stream: true,
+      messages: [{ role: "user", content: "hi" }],
+      chat_template_kwargs: { enable_thinking: true, reasoning_effort: "high" },
+    });
   });
 });

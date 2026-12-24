@@ -23,8 +23,8 @@ Magpie's `auth.options` API is boolean-only. String configuration is exposed via
 "magpie": {
   "name": "CodeFree",
   "options": {
-    "clientVersion": "1.8.0",
-    "userAgent": ""
+    "clientVersion": "1.13.0",
+    "userAgent": "CodeFree-O/1.13.0 ai-sdk/provider-utils/4.0.23 runtime/bun/1.3.14"
   },
   "panels": [
     {

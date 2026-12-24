@@ -1,6 +1,7 @@
 export interface ChatMeta {
   model?: string;
   stream: boolean;
+  hasThinkingFields: boolean;
 }
 
 const utf8Decoder = new TextDecoder("utf-8");
@@ -77,30 +78,31 @@ export function extractChatMeta(
   body: string | Uint8Array | ArrayBuffer | null | undefined,
 ): ChatMeta {
   if (body == null) {
-    return { stream: false };
+    return { stream: false, hasThinkingFields: false };
   }
 
   let text: string;
   if (typeof body === "string") {
     text = body;
   } else if (body instanceof Uint8Array || body instanceof ArrayBuffer) {
-    if (body.byteLength === 0) return { stream: false };
+    if (body.byteLength === 0) return { stream: false, hasThinkingFields: false };
     text = utf8Decoder.decode(body);
   } else {
-    return { stream: false };
+    return { stream: false, hasThinkingFields: false };
   }
 
   let pos = skipWhitespace(text, 0);
   if (pos >= text.length || text.charCodeAt(pos) !== 123) {
-    return { stream: false };
+    return { stream: false, hasThinkingFields: false };
   }
   pos = skipWhitespace(text, pos + 1);
   if (pos < text.length && text.charCodeAt(pos) === 125) {
-    return { stream: false };
+    return { stream: false, hasThinkingFields: false };
   }
 
   let model: string | undefined;
   let stream: boolean | undefined;
+  let hasThinkingFields = false;
 
   while (pos < text.length && text.charCodeAt(pos) === 34) {
     const keyEnd = scanStringEnd(text, pos);
@@ -108,6 +110,16 @@ export function extractChatMeta(
     const keyLen = keyEnd - pos - 2;
     const isModelKey = keyLen === 5 && text.startsWith('"model"', pos);
     const isStreamKey = keyLen === 6 && text.startsWith('"stream"', pos);
+    if (
+      !hasThinkingFields &&
+      ((keyLen === 16 && text.startsWith('"reasoning_effort"', pos)) ||
+        (keyLen === 9 && text.startsWith('"reasoning"', pos)) ||
+        (keyLen === 20 && text.startsWith('"chat_template_kwargs"', pos)) ||
+        (keyLen === 15 && text.startsWith('"enable_thinking"', pos)) ||
+        (keyLen === 8 && text.startsWith('"thinking"', pos)))
+    ) {
+      hasThinkingFields = true;
+    }
 
     pos = skipWhitespace(text, keyEnd);
     if (pos >= text.length || text.charCodeAt(pos) !== 58) break;
@@ -147,12 +159,14 @@ export function extractChatMeta(
       pos = valEnd;
     }
 
-    if (model !== undefined && stream !== undefined) break;
+    if (model !== undefined && stream !== undefined && hasThinkingFields) break;
 
     pos = skipWhitespace(text, pos);
     if (pos >= text.length || text.charCodeAt(pos) !== 44) break;
     pos = skipWhitespace(text, pos + 1);
   }
 
-  return model ? { model, stream: stream ?? false } : { stream: stream ?? false };
+  return model
+    ? { model, stream: stream ?? false, hasThinkingFields }
+    : { stream: stream ?? false, hasThinkingFields };
 }

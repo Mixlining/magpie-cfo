@@ -5,13 +5,17 @@ import {
   INTERNAL_SESSION_HEADER,
   MAGPIE_SESSION_HEADER,
   MAGPIE_SIGN_IN_HEADER,
+  MODELS_LAZY_TIMEOUT_MS,
   MODELS_PATH_PREFIX,
   PROD_BASE_URL,
 } from "./constants.ts";
 import { buildChatHeaders, buildEmbeddingsHeaders, buildModelsHeaders } from "./headers.ts";
+import { fetchCodeFreeModelsWithMeta } from "./models.ts";
 import type { AuthRefresher } from "./oauth.ts";
 import { createAuthRefresher, resolveAuthUserId } from "./oauth.ts";
 import { buildModelsPath, hasControlChars } from "./options.ts";
+import type { ModelThinkingCache } from "./thinking.ts";
+import { makeThinkingCacheKey, normalizeChatThinkingBody } from "./thinking.ts";
 import type {
   CodeFreeOAuthAuth,
   FetchLike,
@@ -178,6 +182,7 @@ export function createCodeFreeFetch(deps: {
   options: ResolvedPluginOptions;
   client?: PluginClientLike;
   refresher?: AuthRefresher;
+  thinkingCache?: ModelThinkingCache;
   fetchImpl?: FetchLike;
   now?: () => number;
   randomUUID?: () => string;
@@ -207,6 +212,7 @@ export function createCodeFreeFetch(deps: {
 
     let chatModel = "";
     let chatStream = false;
+    let chatHasThinkingFields = false;
     if (target.kind === "chat") {
       const meta = extractChatMeta(body);
       if (!meta.model || hasControlChars(meta.model)) {
@@ -220,7 +226,10 @@ export function createCodeFreeFetch(deps: {
       }
       chatModel = meta.model;
       chatStream = meta.stream;
+      chatHasThinkingFields = meta.hasThinkingFields;
     }
+
+    let outboundBody: ReplayableBody = body;
 
     const sendOnce = (auth: CodeFreeOAuthAuth): Promise<Response> => {
       const base = {
@@ -242,7 +251,7 @@ export function createCodeFreeFetch(deps: {
           : target.kind === "models"
             ? buildModelsHeaders(base)
             : buildEmbeddingsHeaders(base);
-      return fetchImpl(target.url, { method, headers, body, signal });
+      return fetchImpl(target.url, { method, headers, body: outboundBody, signal });
     };
 
     let auth: CodeFreeOAuthAuth;
@@ -255,6 +264,51 @@ export function createCodeFreeFetch(deps: {
         });
       }
       throw err;
+    }
+
+    if (target.kind === "chat" && deps.thinkingCache) {
+      let resolved: Awaited<ReturnType<ModelThinkingCache["resolve"]>>;
+      try {
+        resolved = await deps.thinkingCache.resolve({
+          key: makeThinkingCacheKey(resolveAuthUserId(auth), deps.options.clientVersion),
+          model: chatModel,
+          load: () =>
+            fetchCodeFreeModelsWithMeta({
+              options: deps.options,
+              refresher,
+              fetchImpl,
+              signal,
+              timeoutMs: MODELS_LAZY_TIMEOUT_MS,
+              now: deps.now,
+              randomUUID: deps.randomUUID,
+            }),
+        });
+      } catch (err) {
+        if (err instanceof CodeFreeAuthError && err.signIn === "expired") {
+          return jsonErrorResponse(401, "authentication_error", err.message, {
+            [MAGPIE_SIGN_IN_HEADER]: "expired",
+          });
+        }
+        throw err;
+      }
+
+      if (resolved.auth) {
+        auth = resolved.auth;
+      }
+
+      const normalized = normalizeChatThinkingBody({
+        body,
+        hasThinkingFields: chatHasThinkingFields,
+        model: chatModel,
+        known: resolved.known,
+        thinking: resolved.thinking,
+      });
+      if (normalized.action === "reject") {
+        return jsonErrorResponse(400, "invalid_request_error", normalized.message);
+      }
+      if (normalized.action === "rewrite") {
+        outboundBody = normalized.body;
+      }
     }
 
     const response = await sendOnce(auth);

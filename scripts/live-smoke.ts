@@ -3,8 +3,7 @@ import { dirname, isAbsolute, relative, resolve } from "node:path";
 import { createInterface } from "node:readline/promises";
 import { fileURLToPath } from "node:url";
 import { MAGPIE_SESSION_HEADER, PROD_BASE_URL, PROVIDER_ID } from "../src/constants.ts";
-import { createCodeFreeFetch } from "../src/fetch.ts";
-import { createAuthRefresher, exchangeAuthorizationCode, toAuthRecord } from "../src/oauth.ts";
+import { exchangeAuthorizationCode, toAuthRecord } from "../src/oauth.ts";
 import { resolvePluginOptions } from "../src/options.ts";
 import {
   buildAuthorizeUrl,
@@ -14,7 +13,7 @@ import {
   parseCodeInput,
 } from "../src/pkce.ts";
 import { CodeFreeAuthPlugin } from "../src/plugin.ts";
-import type { CodeFreeOAuthAuth } from "../src/types.ts";
+import type { CodeFreeOAuthAuth, FetchLike, MagpieModel } from "../src/types.ts";
 import { isOAuthAuth } from "../src/types.ts";
 
 const repoRoot = resolve(dirname(fileURLToPath(import.meta.url)), "..");
@@ -56,6 +55,44 @@ function createAuthUrl(): { url: string; verifier: string } {
   };
 }
 
+async function readSse(res: Response): Promise<{
+  dataLines: number;
+  sawDone: boolean;
+  reasoningLen: number;
+  contentLen: number;
+}> {
+  const sseText = await res.text();
+  let dataLines = 0;
+  let sawDone = false;
+  let reasoningLen = 0;
+  let contentLen = 0;
+  for (const line of sseText.split(/\r?\n/)) {
+    if (!line.startsWith("data:")) continue;
+    dataLines += 1;
+    const raw = line.slice(5).trim();
+    if (!raw) continue;
+    if (raw === "[DONE]") {
+      sawDone = true;
+      continue;
+    }
+    try {
+      const parsed = JSON.parse(raw) as {
+        choices?: Array<{
+          delta?: { reasoning_content?: string; reasoning?: string; content?: string };
+        }>;
+      };
+      const delta = parsed.choices?.[0]?.delta;
+      if (typeof delta?.reasoning_content === "string")
+        reasoningLen += delta.reasoning_content.length;
+      else if (typeof delta?.reasoning === "string") reasoningLen += delta.reasoning.length;
+      if (typeof delta?.content === "string") contentLen += delta.content.length;
+    } catch {
+      // ignore non-JSON SSE frames
+    }
+  }
+  return { dataLines, sawDone, reasoningLen, contentLen };
+}
+
 async function runSmoke(initialAuth: CodeFreeOAuthAuth, authFile?: string): Promise<void> {
   const options = resolvePluginOptions();
   let auth = initialAuth;
@@ -67,33 +104,54 @@ async function runSmoke(initialAuth: CodeFreeOAuthAuth, authFile?: string): Prom
   const client = { auth: { set: async ({ body }: { body: CodeFreeOAuthAuth }) => persist(body) } };
   const hooks = await CodeFreeAuthPlugin({ client }, options);
 
-  console.log("\n[2/4] Fetching models list from upstream...");
+  console.log(
+    `\n[2/6] Fetching models list from upstream (clientVersion=${options.clientVersion})...`,
+  );
   const models = (await hooks.provider.models({ id: PROVIDER_ID, models: {} }, { auth })) as Record<
     string,
-    unknown
+    MagpieModel
   >;
   const modelIds = Object.keys(models);
   if (modelIds.length === 0) throw new Error("Models endpoint returned 0 models");
-  console.log(`  ✓ Discovered ${modelIds.length} models: ${modelIds.join(", ")}`);
+  console.log(`  ✓ Discovered ${modelIds.length} models:`);
+  for (const id of modelIds) {
+    const m = models[id];
+    const variantKeys = Object.keys(m?.variants ?? {});
+    console.log(
+      `    - ${id}: reasoning=${String(m?.capabilities.reasoning)}, variants=[${variantKeys.join(", ")}]`,
+    );
+  }
 
-  const model = modelIds[0] ?? "";
-  console.log(`\n[3/4] Streaming SSE chat completion (${model}, stream: true)...`);
-  const fetcher = createCodeFreeFetch({
-    getAuth: async () => auth,
-    options,
-    refresher: createAuthRefresher({
-      getAuth: async () => auth,
-      client,
-      userAgent: options.userAgent,
-    }),
+  const loader = await hooks.auth.loader(async () => auth);
+  const fetcher = loader.fetch as FetchLike | undefined;
+  if (!fetcher) throw new Error("auth.loader() did not return a custom fetch");
+
+  const switchableModel = modelIds.find((id) => {
+    const v = Object.keys(models[id]?.variants ?? {});
+    return models[id]?.capabilities.reasoning && v.includes("none") && v.length > 2;
   });
+  const fixedModel = modelIds.find((id) => {
+    const v = Object.keys(models[id]?.variants ?? {});
+    return models[id]?.capabilities.reasoning && !v.includes("none") && v.length > 0;
+  });
+  const unsupportedEffortFor = (id: string): string => {
+    const v = Object.keys(models[id]?.variants ?? {});
+    return ["medium", "high", "xhigh", "max"].find((lvl) => !v.includes(lvl)) ?? "bogus";
+  };
+
+  const chatModel = switchableModel ?? fixedModel ?? modelIds[0] ?? "";
+  const badEffort = unsupportedEffortFor(chatModel);
+  console.log(
+    `\n[3/6] Streaming SSE with unsupported effort (${chatModel}, reasoning_effort="${badEffort}")...`,
+  );
   const res = await fetcher(`${PROD_BASE_URL}/v1/chat/completions`, {
     method: "POST",
     headers: { [MAGPIE_SESSION_HEADER]: `smoke-${Date.now()}` },
     body: JSON.stringify({
-      model,
+      model: chatModel,
       stream: true,
-      max_tokens: 32,
+      max_tokens: 128,
+      reasoning_effort: badEffort,
       messages: [{ role: "user", content: "Reply with OK only." }],
     }),
   });
@@ -103,17 +161,94 @@ async function runSmoke(initialAuth: CodeFreeOAuthAuth, authFile?: string): Prom
       `Streaming chat failed (HTTP ${res.status}): ${await res.text().catch(() => "")}`,
     );
   }
-  const sseText = await res.text();
-  const dataLines = sseText.split(/\r?\n/).filter((l) => l.startsWith("data:")).length;
-  const sawDone = sseText.includes("[DONE]");
-  if (!ct.toLowerCase().includes("text/event-stream") || dataLines === 0) {
-    throw new Error(`Unexpected SSE response: content-type="${ct}", data lines=${dataLines}`);
+  const sse = await readSse(res);
+  if (!ct.toLowerCase().includes("text/event-stream") || sse.dataLines === 0) {
+    throw new Error(`Unexpected SSE response: content-type="${ct}", data lines=${sse.dataLines}`);
   }
   console.log(
-    `  ✓ HTTP ${res.status}, content-type="${ct}", data lines=${dataLines}, [DONE]=${sawDone}`,
+    `  ✓ HTTP ${res.status}, content-type="${ct}", data lines=${sse.dataLines}, [DONE]=${sse.sawDone}`,
   );
 
-  console.log("\n[4/4] Testing token refresh (refresh_x_cf_token) + post-refresh models check...");
+  console.log(
+    "\n[4/6] Verifying switchable disable ('none') and non-switchable local 400 reject...",
+  );
+  if (switchableModel) {
+    const offRes = await fetcher(`${PROD_BASE_URL}/v1/chat/completions`, {
+      method: "POST",
+      body: JSON.stringify({
+        model: switchableModel,
+        stream: true,
+        max_tokens: 64,
+        reasoning_effort: "none",
+        messages: [{ role: "user", content: "What is 17 * 23? Reply number only." }],
+      }),
+    });
+    if (!offRes.ok) {
+      throw new Error(
+        `Switchable disable failed (HTTP ${offRes.status}): ${await offRes.text().catch(() => "")}`,
+      );
+    }
+    const offSse = await readSse(offRes);
+    if (offSse.reasoningLen !== 0) {
+      throw new Error(
+        `Expected 0 reasoning chars for ${switchableModel} with none, got ${offSse.reasoningLen}`,
+      );
+    }
+    console.log(
+      `  ✓ ${switchableModel} reasoning_effort="none" -> HTTP 200, reasoningLen=0, contentLen=${offSse.contentLen}`,
+    );
+  } else {
+    console.log("  - No switchable reasoning model available; skipped disable check.");
+  }
+
+  if (fixedModel) {
+    const rejRes = await fetcher(`${PROD_BASE_URL}/v1/chat/completions`, {
+      method: "POST",
+      body: JSON.stringify({
+        model: fixedModel,
+        stream: true,
+        reasoning_effort: "none",
+        messages: [{ role: "user", content: "Reply OK." }],
+      }),
+    });
+    if (rejRes.status !== 400) {
+      throw new Error(`Expected local HTTP 400 for ${fixedModel} with none, got ${rejRes.status}`);
+    }
+    const errBody = (await rejRes.json()) as { error?: { type?: string; message?: string } };
+    if (errBody.error?.type !== "invalid_request_error") {
+      throw new Error(`Expected invalid_request_error, got ${JSON.stringify(errBody)}`);
+    }
+    console.log(
+      `  ✓ ${fixedModel} reasoning_effort="none" -> local HTTP 400 (${errBody.error.message})`,
+    );
+  } else {
+    console.log("  - No non-switchable reasoning model available; skipped reject check.");
+  }
+
+  console.log("\n[5/6] Cold-start lazy /models fetch + effort auto-correction...");
+  const coldHooks = await CodeFreeAuthPlugin({ client }, options);
+  const coldLoader = await coldHooks.auth.loader(async () => auth);
+  const coldFetch = coldLoader.fetch as FetchLike | undefined;
+  if (!coldFetch) throw new Error("cold auth.loader() did not return fetch");
+  const coldRes = await coldFetch(`${PROD_BASE_URL}/v1/chat/completions`, {
+    method: "POST",
+    body: JSON.stringify({
+      model: chatModel,
+      stream: true,
+      max_tokens: 64,
+      reasoning_effort: badEffort,
+      messages: [{ role: "user", content: "Reply OK only." }],
+    }),
+  });
+  if (!coldRes.ok) {
+    throw new Error(
+      `Cold-start chat failed (HTTP ${coldRes.status}): ${await coldRes.text().catch(() => "")}`,
+    );
+  }
+  await coldRes.text();
+  console.log(`  ✓ Cold-start (${chatModel}, reasoning_effort="${badEffort}") -> HTTP 200`);
+
+  console.log("\n[6/6] Testing token refresh (refresh_x_cf_token) + post-refresh models check...");
   const prevAccess = auth.access;
   const refreshed = await hooks.auth.refresh(auth);
   await persist(refreshed);
@@ -133,7 +268,7 @@ async function runSmoke(initialAuth: CodeFreeOAuthAuth, authFile?: string): Prom
     `  ✓ Post-refresh models check succeeded (${Object.keys(modelsAfter).length} models)`,
   );
   console.log(
-    `\n✓ All 4 live smoke checks passed (${authFile ? `auth updated at ${authFile}` : "credentials kept in memory only"}).`,
+    `\n✓ All 6 live smoke checks passed (${authFile ? `auth updated at ${authFile}` : "credentials kept in memory only"}).`,
   );
 }
 

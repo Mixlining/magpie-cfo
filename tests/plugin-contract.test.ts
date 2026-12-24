@@ -1,6 +1,8 @@
 import assert from "node:assert/strict";
 import { describe, it } from "node:test";
 import {
+  DEFAULT_CLIENT_VERSION,
+  DEFAULT_USER_AGENT,
   INTERNAL_SESSION_HEADER,
   PROD_BASE_URL,
   PROVIDER_ID,
@@ -10,9 +12,17 @@ import { resolvePluginOptions } from "../src/options.ts";
 
 describe("plugin contract (v1 opencode.mjs & v2 opencode2.mjs)", () => {
   it("validates option sanitization and fallback", () => {
-    assert.deepEqual(resolvePluginOptions(undefined), { clientVersion: "1.8.0", userAgent: "" });
+    assert.deepEqual(resolvePluginOptions(undefined), {
+      clientVersion: DEFAULT_CLIENT_VERSION,
+      userAgent: DEFAULT_USER_AGENT,
+    });
+    assert.equal(DEFAULT_CLIENT_VERSION, "1.13.0");
     assert.deepEqual(resolvePluginOptions({ clientVersion: "../bad", userAgent: "ok\r\nevil" }), {
-      clientVersion: "1.8.0",
+      clientVersion: "1.13.0",
+      userAgent: DEFAULT_USER_AGENT,
+    });
+    assert.deepEqual(resolvePluginOptions({ userAgent: "" }), {
+      clientVersion: "1.13.0",
       userAgent: "",
     });
     assert.deepEqual(resolvePluginOptions({ clientVersion: " 1.9.1 ", userAgent: " UA/1 " }), {
@@ -118,6 +128,43 @@ describe("plugin contract (v1 opencode.mjs & v2 opencode2.mjs)", () => {
     } finally {
       globalThis.fetch = origFetch;
     }
+  });
+
+  it("exposes reasoning variants cleanly through opencode2.mjs modelOf adapter", async () => {
+    const mod2 = (await import(new URL("../opencode2.mjs", import.meta.url).href)) as {
+      modelOf: (
+        providerID: string,
+        provider: { baseURL: string; npm: string },
+        key: string,
+        m: unknown,
+      ) => { variants: Array<{ id: string; settings?: Record<string, unknown> }> };
+    };
+    const { mapUpstreamModels } = await import("../src/models.ts");
+    const mapped = mapUpstreamModels({
+      optResult: 0,
+      data: [
+        {
+          modelName: "Qwen3.8-27B-TokenPlan",
+          thinking: {
+            switchable: true,
+            efforts: [{ value: "low" }, { value: "medium" }, { value: "xhigh" }],
+            defaultEffort: "low",
+          },
+        },
+      ],
+    });
+    const m2 = mod2.modelOf(
+      PROVIDER_ID,
+      { baseURL: PROD_BASE_URL, npm: "@ai-sdk/openai-compatible" },
+      "Qwen3.8-27B-TokenPlan",
+      mapped["Qwen3.8-27B-TokenPlan"],
+    );
+    assert.deepEqual(m2.variants, [
+      { id: "none", settings: { reasoningEffort: "none" } },
+      { id: "low", settings: { reasoningEffort: "low" } },
+      { id: "medium", settings: { reasoningEffort: "medium" } },
+      { id: "xhigh", settings: { reasoningEffort: "xhigh" } },
+    ]);
   });
 
   it("loads cleanly through opencode2.mjs default { id, setup }", async () => {

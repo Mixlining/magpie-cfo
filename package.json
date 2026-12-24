@@ -31,7 +31,7 @@
     "lint": "biome check .",
     "lint:fix": "biome check --write .",
     "typecheck": "tsc --noEmit",
-    "test": "node --test tests/pkce.test.ts tests/signer.test.ts tests/oauth.test.ts tests/body.test.ts tests/headers-and-fetch.test.ts tests/models.test.ts tests/plugin-contract.test.ts",
+    "test": "node --test tests/pkce.test.ts tests/signer.test.ts tests/oauth.test.ts tests/body.test.ts tests/headers-and-fetch.test.ts tests/models.test.ts tests/thinking.test.ts tests/plugin-contract.test.ts",
     "check:plugin": "node scripts/check-plugin.ts",
     "check": "pnpm run lint && pnpm run typecheck && pnpm test && pnpm run check:plugin",
     "smoke:live": "node scripts/live-smoke.ts"
@@ -39,8 +39,8 @@
   "magpie": {
     "name": "CodeFree",
     "options": {
-      "clientVersion": "1.8.0",
-      "userAgent": ""
+      "clientVersion": "1.13.0",
+      "userAgent": "CodeFree-O/1.13.0 ai-sdk/provider-utils/4.0.23 runtime/bun/1.3.14"
     },
     "panels": [
       {

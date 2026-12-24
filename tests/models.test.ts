@@ -43,6 +43,8 @@ describe("models discovery and mapping", () => {
     assert.deepEqual(r1.limit, { context: 80000, input: 64000, output: 16000 });
     assert.equal(r1.capabilities.input.image, false);
     assert.equal(r1.capabilities.attachment, false);
+    assert.equal(r1.capabilities.reasoning, false);
+    assert.deepEqual(r1.variants, {});
     assert.deepEqual(r1.capabilities.interleaved, { field: "reasoning_content" });
 
     const vl = models["qwen-vl"];
@@ -50,10 +52,64 @@ describe("models discovery and mapping", () => {
     assert.equal(vl.name, "qwen-vl");
     assert.equal(vl.capabilities.input.image, true);
     assert.equal(vl.capabilities.attachment, true);
+    assert.equal(vl.capabilities.reasoning, false);
+    assert.deepEqual(vl.variants, {});
     assert.deepEqual(vl.limit, {
       context: DEFAULT_INPUT_LIMIT + DEFAULT_OUTPUT_LIMIT,
       input: DEFAULT_INPUT_LIMIT,
       output: DEFAULT_OUTPUT_LIMIT,
+    });
+  });
+
+  it("maps thinking capabilities and variants for switchable, fixed, and toggle-only models", () => {
+    const models = mapUpstreamModels({
+      optResult: 0,
+      data: [
+        {
+          modelName: "qwen-think",
+          thinking: {
+            switchable: true,
+            efforts: [{ value: "low" }, { value: "medium" }, { value: "xhigh" }],
+            defaultEffort: "low",
+          },
+        },
+        {
+          modelName: "glm-fixed",
+          thinking: {
+            switchable: false,
+            efforts: [{ value: "low" }, { value: "high" }, { value: "max" }],
+            defaultEffort: "low",
+          },
+        },
+        {
+          modelName: "toggle-only",
+          thinking: {
+            switchable: true,
+            efforts: [],
+          },
+        },
+      ],
+    });
+
+    assert.equal(models["qwen-think"]?.capabilities.reasoning, true);
+    assert.deepEqual(models["qwen-think"]?.variants, {
+      none: { reasoningEffort: "none" },
+      low: { reasoningEffort: "low" },
+      medium: { reasoningEffort: "medium" },
+      xhigh: { reasoningEffort: "xhigh" },
+    });
+
+    assert.equal(models["glm-fixed"]?.capabilities.reasoning, true);
+    assert.deepEqual(models["glm-fixed"]?.variants, {
+      low: { reasoningEffort: "low" },
+      high: { reasoningEffort: "high" },
+      max: { reasoningEffort: "max" },
+    });
+
+    assert.equal(models["toggle-only"]?.capabilities.reasoning, true);
+    assert.deepEqual(models["toggle-only"]?.variants, {
+      none: { reasoningEffort: "none" },
+      high: { reasoningEffort: "high" },
     });
   });
 

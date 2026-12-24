@@ -6,11 +6,12 @@ import {
   REFRESH_LEAD_MS,
 } from "./constants.ts";
 import { createCodeFreeFetch } from "./fetch.ts";
-import { fetchCodeFreeModels } from "./models.ts";
+import { fetchCodeFreeModelsWithMeta } from "./models.ts";
 import {
   createAuthRefresher,
   exchangeAuthorizationCode,
   refreshAuthRecord,
+  resolveAuthUserId,
   toAuthRecord,
 } from "./oauth.ts";
 import { resolvePluginOptions } from "./options.ts";
@@ -21,6 +22,7 @@ import {
   generateState,
   parseCodeInput,
 } from "./pkce.ts";
+import { createModelThinkingCache, makeThinkingCacheKey } from "./thinking.ts";
 import type { CodeFreeOAuthAuth, PluginInputLike } from "./types.ts";
 import { CodeFreeAuthError, isOAuthAuth } from "./types.ts";
 
@@ -31,6 +33,7 @@ const LOGIN_INSTRUCTIONS =
 
 export async function CodeFreeAuthPlugin(input: PluginInputLike, rawOptions?: unknown) {
   const options = resolvePluginOptions(rawOptions);
+  const thinkingCache = createModelThinkingCache();
 
   return {
     async config(cfg: {
@@ -87,7 +90,16 @@ export async function CodeFreeAuthPlugin(input: PluginInputLike, rawOptions?: un
           userAgent: options.userAgent,
         });
         try {
-          return await fetchCodeFreeModels({ options, refresher, signal: ctx.signal });
+          const result = await fetchCodeFreeModelsWithMeta({
+            options,
+            refresher,
+            signal: ctx.signal,
+          });
+          thinkingCache.set(
+            makeThinkingCacheKey(resolveAuthUserId(result.auth), options.clientVersion),
+            result.thinkingByModel,
+          );
+          return result.models;
         } catch (err) {
           if (err instanceof CodeFreeAuthError && err.signIn === "expired") {
             throw err;
@@ -173,6 +185,7 @@ export async function CodeFreeAuthPlugin(input: PluginInputLike, rawOptions?: un
           client: input.client,
           options,
           refresher,
+          thinkingCache,
         });
         return { apiKey: "", baseURL: PROD_BASE_URL, fetch: customFetch };
       },

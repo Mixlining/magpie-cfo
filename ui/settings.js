@@ -1,7 +1,7 @@
 (() => {
   const DEFAULTS = {
-    clientVersion: "1.8.0",
-    userAgent: "",
+    clientVersion: "1.13.0",
+    userAgent: "CodeFree-O/1.13.0 ai-sdk/provider-utils/4.0.23 runtime/bun/1.3.14",
   };
   const SAVE_COOLDOWN_MS = 1100;
   const CONTROL_CHARS_RE = /[\r\n\0]/;
@@ -11,11 +11,11 @@
     en: {
       clientVersionLabel: "Client Version",
       clientVersionHint:
-        "Sent as the clientVersion header and used in the models API path (default: 1.8.0).",
+        "Sent as the clientVersion header and used in the models API path (default: 1.13.0).",
       userAgentLabel: "User-Agent Override",
-      userAgentPlaceholder: "(empty = Bun native default)",
+      userAgentPlaceholder: "CodeFree-O/1.13.0 ai-sdk/provider-utils/4.0.23 runtime/bun/1.3.14",
       userAgentHint:
-        "Leave empty to omit the custom header and let Bun send its native default User-Agent.",
+        "Defaults to the official CodeFree-O 1.13.0 User-Agent. Leave empty to omit the custom header and let Bun send its native default.",
       save: "Save",
       reset: "Reset to Defaults",
       saving: "Saving...",
@@ -29,10 +29,12 @@
     },
     zh: {
       clientVersionLabel: "客户端版本 (clientVersion)",
-      clientVersionHint: "用于 chat 请求的 clientVersion 请求头与模型列表接口路径（默认：1.8.0）。",
+      clientVersionHint:
+        "用于 chat 请求的 clientVersion 请求头与模型列表接口路径（默认：1.13.0）。",
       userAgentLabel: "User-Agent 覆盖",
-      userAgentPlaceholder: "（留空 = 使用 Bun 原生默认 User-Agent）",
-      userAgentHint: "留空时不显式设置 User-Agent，由 Bun 使用原生默认值；客户端原始 UA 会被丢弃。",
+      userAgentPlaceholder: "CodeFree-O/1.13.0 ai-sdk/provider-utils/4.0.23 runtime/bun/1.3.14",
+      userAgentHint:
+        "默认模拟官方 CodeFree-O 1.13.0 User-Agent；留空时不显式设置，由 Bun 使用原生默认值；客户端原始 UA 始终丢弃。",
       save: "保存",
       reset: "恢复默认",
       saving: "正在保存...",
@@ -45,10 +47,11 @@
     },
     "zh-TW": {
       clientVersionLabel: "客戶端版本 (clientVersion)",
-      clientVersionHint: "用於 chat 請求的 clientVersion 標頭與模型清單介面路徑（預設：1.8.0）。",
+      clientVersionHint: "用於 chat 請求的 clientVersion 標頭與模型清單介面路徑（預設：1.13.0）。",
       userAgentLabel: "User-Agent 覆寫",
-      userAgentPlaceholder: "（留空 = 使用 Bun 原生預設 User-Agent）",
-      userAgentHint: "留空時不顯式設定 User-Agent，由 Bun 使用原生預設值；客戶端原始 UA 會被丟棄。",
+      userAgentPlaceholder: "CodeFree-O/1.13.0 ai-sdk/provider-utils/4.0.23 runtime/bun/1.3.14",
+      userAgentHint:
+        "預設模擬官方 CodeFree-O 1.13.0 User-Agent；留空時不顯式設定，由 Bun 使用原生預設值；客戶端原始 UA 始終丟棄。",
       save: "儲存",
       reset: "還原預設",
       saving: "正在儲存...",

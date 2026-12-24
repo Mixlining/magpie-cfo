@@ -96,10 +96,10 @@
           type="text"
           autocomplete="off"
           spellcheck="false"
-          placeholder="1.8.0"
+          placeholder="1.13.0"
         />
         <div class="hint" id="hint-clientVersion">
-          Sent as the clientVersion header and used in the models API path.
+          Sent as the clientVersion header and used in the models API path (default: 1.13.0).
         </div>
       </div>
 
@@ -110,10 +110,11 @@
           type="text"
           autocomplete="off"
           spellcheck="false"
-          placeholder="(empty = Bun native default)"
+          placeholder="CodeFree-O/1.13.0 ai-sdk/provider-utils/4.0.23 runtime/bun/1.3.14"
         />
         <div class="hint" id="hint-userAgent">
-          Leave empty to omit the custom header and let Bun send its native default User-Agent.
+          Defaults to the official CodeFree-O 1.13.0 User-Agent. Leave empty to omit the custom
+          header and let Bun send its native default.
         </div>
       </div>
 
